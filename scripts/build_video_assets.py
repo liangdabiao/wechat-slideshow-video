@@ -274,7 +274,11 @@ def main():
         vig = np.clip(1.0 - 0.07 * np.maximum(0, dist - 0.4), 0.88, 1.0)[..., None]
         bg_rgba = Image.fromarray(np.clip((arr + noise) * vig, 0, 255).astype(np.uint8)).convert("RGBA")
 
-        cw, ch, cx, cy = 960, 1280, 60, 226
+        # 保持原图宽高比缩放进 960x1280 框内，居中放置，避免不同尺寸卡片被拉伸
+        bw, bh = 960, 1280
+        scale = min(bw / card.width, bh / card.height)
+        cw, ch = int(round(card.width * scale)), int(round(card.height * scale))
+        cx, cy = (1080 - cw) // 2, 226 + (bh - ch) // 2
         card_r = card.resize((cw, ch), Image.LANCZOS)
         sh = Image.new("RGBA", (cw + 100, ch + 100), (0, 0, 0, 0))
         ImageDraw.Draw(sh).rounded_rectangle((50, 56, 50 + cw, 56 + ch), radius=16, fill=(40, 32, 20, 58))
