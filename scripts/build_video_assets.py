@@ -224,6 +224,7 @@ def main():
         tail = 2.8 if i == len(items) else 1.0
         D = round((LEAD + dur + tail) * 30) / 30.0
         slides.append({"idx": i, "img": it.get("img"), "chapter": it.get("chapter", ""), "text": it["text"],
+                       "heading": it.get("heading", ""), "bullets": it.get("bullets", []),
                        "b": j["boundaries"], "samples": samples, "D": D})
 
     start = 0.0
@@ -274,22 +275,54 @@ def main():
         vig = np.clip(1.0 - 0.07 * np.maximum(0, dist - 0.4), 0.88, 1.0)[..., None]
         bg_rgba = Image.fromarray(np.clip((arr + noise) * vig, 0, 255).astype(np.uint8)).convert("RGBA")
 
-        # 保持原图宽高比缩放进 960x1280 框内，居中放置，避免不同尺寸卡片被拉伸
-        bw, bh = 960, 1280
-        scale = min(bw / card.width, bh / card.height)
-        cw, ch = int(round(card.width * scale)), int(round(card.height * scale))
-        cx, cy = (1080 - cw) // 2, 226 + (bh - ch) // 2
-        card_r = card.resize((cw, ch), Image.LANCZOS)
-        sh = Image.new("RGBA", (cw + 100, ch + 100), (0, 0, 0, 0))
-        ImageDraw.Draw(sh).rounded_rectangle((50, 56, 50 + cw, 56 + ch), radius=16, fill=(40, 32, 20, 58))
-        bg_rgba.alpha_composite(sh.filter(ImageFilter.GaussianBlur(24)), (cx - 50, cy - 40))
+        if s["heading"] or s["bullets"]:
+            # 配图长文模式：上方大图（限高 750），下方国风要点板
+            bw, bh = 960, 750
+            scale = min(bw / card.width, bh / card.height)
+            cw, ch = int(round(card.width * scale)), int(round(card.height * scale))
+            cx, cy = (1080 - cw) // 2, 226 + (bh - ch) // 2
+            card_r = card.resize((cw, ch), Image.LANCZOS)
+            sh = Image.new("RGBA", (cw + 100, ch + 100), (0, 0, 0, 0))
+            ImageDraw.Draw(sh).rounded_rectangle((50, 56, 50 + cw, 56 + ch), radius=16, fill=(40, 32, 20, 58))
+            bg_rgba.alpha_composite(sh.filter(ImageFilter.GaussianBlur(24)), (cx - 50, cy - 40))
+            mask = Image.new("L", card_r.size, 0)
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, cw - 1, ch - 1), radius=14, fill=255)
+            bg_rgba.paste(card_r, (cx, cy), mask)
+            d = ImageDraw.Draw(bg_rgba)
+            d.rounded_rectangle((cx, cy, cx + cw - 1, cy + ch - 1), radius=14, outline=(210, 202, 186, 255), width=2)
 
-        mask = Image.new("L", card_r.size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, cw - 1, ch - 1), radius=14, fill=255)
-        bg_rgba.paste(card_r, (cx, cy), mask)
+            # 要点面板 y=1020..1542
+            d.rounded_rectangle((60, 1020, 1020, 1542), radius=16, fill=(249, 246, 239, 255), outline=(214, 206, 190, 255), width=2)
+            d.rounded_rectangle((60, 1020, 70, 1542), radius=5, fill=VERM)
+            if s["heading"]:
+                d.text((104, 1048), s["heading"], font=F(FONT_KAI, 52), fill=INK)
+                d.line([(104, 1122), (976, 1122)], fill=(226, 219, 204), width=2)
+            by = 1146
+            for b_txt in s["bullets"][:4]:
+                d.polygon([(112, by + 20), (121, by + 29), (112, by + 38), (103, by + 29)], fill=VERM)
+                # 自适应字号防止超宽
+                fsize = 31
+                while fsize > 24 and d.textlength(b_txt, font=F(FONT_YAHEI, fsize)) > 850:
+                    fsize -= 1
+                d.text((138, by + 7), b_txt, font=F(FONT_YAHEI, fsize), fill=(58, 54, 48))
+                by += 96 if len(s["bullets"][:4]) <= 3 else 84
+        else:
+            # 保持原图宽高比缩放进 960x1280 框内，居中放置，避免不同尺寸卡片被拉伸
+            bw, bh = 960, 1280
+            scale = min(bw / card.width, bh / card.height)
+            cw, ch = int(round(card.width * scale)), int(round(card.height * scale))
+            cx, cy = (1080 - cw) // 2, 226 + (bh - ch) // 2
+            card_r = card.resize((cw, ch), Image.LANCZOS)
+            sh = Image.new("RGBA", (cw + 100, ch + 100), (0, 0, 0, 0))
+            ImageDraw.Draw(sh).rounded_rectangle((50, 56, 50 + cw, 56 + ch), radius=16, fill=(40, 32, 20, 58))
+            bg_rgba.alpha_composite(sh.filter(ImageFilter.GaussianBlur(24)), (cx - 50, cy - 40))
 
-        d = ImageDraw.Draw(bg_rgba)
-        d.rounded_rectangle((cx, cy, cx + cw - 1, cy + ch - 1), radius=14, outline=(210, 202, 186, 255), width=2)
+            mask = Image.new("L", card_r.size, 0)
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, cw - 1, ch - 1), radius=14, fill=255)
+            bg_rgba.paste(card_r, (cx, cy), mask)
+
+            d = ImageDraw.Draw(bg_rgba)
+            d.rounded_rectangle((cx, cy, cx + cw - 1, cy + ch - 1), radius=14, outline=(210, 202, 186, 255), width=2)
 
         d.rounded_rectangle((62, 58, 128, 124), radius=10, fill=VERM)
         d.text((95, 77), seal_txt[0], font=F(FONT_KAI2, 26), fill=(250, 245, 235), anchor="mm")
