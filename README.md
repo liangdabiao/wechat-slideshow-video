@@ -1,7 +1,11 @@
 # wechat-slideshow-video
 
 ## 是什么
-一个把微信公众号图文文章（知识卡片、注音卡、金句海报组图）自动转成幻灯片播放式竖屏短视频的 WorkBuddy 技能。产出带旁白配音、逐句同步字幕、国风视觉排版、古筝风背景乐和叠化转场的 1080×1920 MP4。
+一个把微信公众号图文文章（知识卡片、注音卡、金句海报组图）自动转成幻灯片播放式竖屏短视频的 Agent Skill 技能, 直接在 WorkBuddy、codex等使用。产出带旁白配音、逐句同步字幕、国风视觉排版、古筝风背景乐和叠化转场的 1080×1920 MP4。
+<img width="669" height="1188" alt="image" src="https://github.com/user-attachments/assets/1d572937-0ca2-46b7-b9ba-0358d1b535c7" />
+
+
+<img width="669" height="1176" alt="image" src="https://github.com/user-attachments/assets/82ad23b8-8f4c-497e-8e32-cbc50bac1544" />
 
 ## 能力
 - 抓取公众号正文内图片，自动跳过装饰 GIF，生成卡片总览图与文字拼接图供视觉核对
@@ -59,3 +63,5 @@ wechat-slideshow-video/
 ## 成本
 - 全部使用本地脚本、本地 ffmpeg 编码和免费的 edge-tts 接口，**API 成本为 0 元**。
 - 时间成本参考：20 页卡片（约 4 分钟成片）全流程约 3–5 分钟；只调 BGM 音量重封装约 5–10 秒。
+
+特别致谢 https://linux.do 社区支持
