@@ -2,6 +2,11 @@
 
 ## 是什么
 一个把微信公众号图文文章（知识卡片、注音卡、金句海报组图）自动转成幻灯片播放式竖屏短视频的 Agent Skill 技能, 直接在 WorkBuddy、codex等使用。产出带旁白配音、逐句同步字幕、国风视觉排版、古筝风背景乐和叠化转场的 1080×1920 MP4。
+
+https://www.bilibili.com/video/BV1fb2WzYEye/?vd_source=86926e418c83af75f6850b5546388a79
+
+https://www.bilibili.com/video/BV1oh2WzwEBz/?vd_source=86926e418c83af75f6850b5546388a79
+
 <img width="669" height="1188" alt="image" src="https://github.com/user-attachments/assets/1d572937-0ca2-46b7-b9ba-0358d1b535c7" />
 
 
