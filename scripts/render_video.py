@@ -85,23 +85,7 @@ def main():
         "-movflags", "+faststart", out_path
     ], cwd=workdir)
 
-    if not args.keep_parts:
-        # 逐个删除小文件，避免大批量目录删除被安全策略拦截
-        for fn in os.listdir(parts_dir):
-            fp = os.path.join(parts_dir, fn)
-            try:
-                os.remove(fp)
-            except OSError:
-                pass
-        try:
-            os.rmdir(parts_dir)
-        except OSError:
-            pass
-        try:
-            os.remove(concat_mp4)
-        except OSError:
-            pass
-
+    # 默认保留 parts/ 中间分段（体积小，且避免批量删除触发安全拦截）；如需清理可手动执行
     print("成片输出:", out_path)
 
 if __name__ == "__main__":
