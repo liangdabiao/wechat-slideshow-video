@@ -24,44 +24,52 @@ def F(path, size):
         return ImageFont.load_default()
     return ImageFont.truetype(path, size)
 
-def karplus(freq, dur, decay=0.996, brightness=0.35, sr=SR):
-    N = max(4, int(round(sr / freq)))
-    rng = np.random.default_rng(int(freq * 10) + int(dur * 100))
-    ring = rng.uniform(-1, 1, N).astype(np.float32)
-    ring = np.convolve(ring, np.ones(4) / 4, mode="same")
-    out_len = int(dur * sr)
-    out = np.zeros(out_len, dtype=np.float32)
-    idx, prev = 0, 0.0
-    for i in range(out_len):
-        cur = ring[idx]
-        nxt = ring[(idx + 1) % N]
-        ring[idx] = ((1 - brightness) * cur + brightness * (cur * 0.5 + nxt * 0.5)) * decay
-        out[i] = cur
-        idx = (idx + 1) % N
-    t = np.arange(out_len) / sr
-    env = np.minimum(1.0, t / 0.004) * np.minimum(1.0, np.maximum(0.0, (dur - t) / 0.25))
-    out *= env
-    return out / (np.max(np.abs(out)) or 1.0)
-
 def synth_bgm(total_dur):
+    """向量化拨弦泛音合成（高频泛音更快衰减，自带高音柔化）+ 多抽头延迟混响，低内存秒级完成。"""
     rng = np.random.default_rng(42)
     n_total = int(total_dur * SR)
-    bgm_L = np.zeros(int((total_dur + 4) * SR), dtype=np.float32)
-    bgm_R = np.zeros_like(bgm_L)
+    buf_len = int((total_dur + 3) * SR)
+    bgm_L = np.zeros(buf_len, dtype=np.float32)
+    bgm_R = np.zeros(buf_len, dtype=np.float32)
     notes = {
         "D2": 73.42, "A2": 110.0,
-        "D3": 146.83, "E3": 164.81, "Fs3": 185.00, "A3": 220.00, "B3": 246.94,
         "D4": 293.66, "E4": 329.63, "Fs4": 369.99, "A4": 440.00, "B4": 493.88,
         "D5": 587.33, "E5": 659.25, "A5": 880.0,
     }
-    scale_seq = ["D4", "E4", "Fs4", "A4", "B4", "D5", "B4", "A4", "Fs4", "E4", "D4", "A3", "B3", "D4", "Fs4", "E4"]
+    scale_seq = ["D4", "E4", "Fs4", "A4", "B4", "D5", "B4", "A4", "Fs4", "E4", "D4", "D4", "B4", "D4", "Fs4", "E4"]
 
-    def add_note(name, t, dur=4.2, amp=0.3, pan=0.0):
-        if t >= total_dur + 1:
+    # 预生成每个音色的采样片段（少量音高，复用提高效率）
+    wave_cache = {}
+    for name, f0 in notes.items():
+        dur = 5.5 if f0 < 150 else 4.5
+        n = int(dur * SR)
+        t = np.arange(n, dtype=np.float32) / SR
+        sig = np.zeros(n, dtype=np.float32)
+        # 12 个泛音；越高衰减越快；1.2kHz 以上强滚降，消除尖锐感
+        for k in range(1, 13):
+            fk = f0 * k
+            if fk > 9000:
+                break
+            amp = (1.0 / (k ** 1.35)) * np.exp(-max(0.0, k - 3) * 0.22)
+            if fk > 1200:
+                amp *= max(0.0, 1.0 - (fk - 1200.0) / 1200.0)
+            if amp < 1e-4:
+                continue
+            decay = np.exp(-t * (0.55 + 0.32 * k))
+            # 轻微二次相位调制让拨弦更自然
+            phase = (k * 0.7) % (2 * math.pi)
+            sig += amp * np.sin(2 * math.pi * fk * t + phase) * decay
+        env = np.minimum(1.0, t / 0.005) * np.minimum(1.0, np.maximum(0.0, (dur - t) / 0.3))
+        sig *= env
+        sig /= (np.max(np.abs(sig)) or 1.0)
+        wave_cache[name] = sig.astype(np.float32)
+
+    def add_note(name, t, amp=0.3, pan=0.0):
+        if t >= total_dur + 0.5:
             return
-        sig = karplus(notes[name], dur, decay=0.9972 if notes[name] < 200 else 0.9965)
+        sig = wave_cache[name]
         st = int(t * SR)
-        end = min(len(bgm_L), st + len(sig))
+        end = min(buf_len, st + len(sig))
         seg = sig[:end - st] * amp
         bgm_L[st:end] += seg * math.sqrt(0.5 * (1 - pan))
         bgm_R[st:end] += seg * math.sqrt(0.5 * (1 + pan))
@@ -70,50 +78,41 @@ def synth_bgm(total_dur):
     t, bar = 0.3, 0
     while t < total_dur - 2.0:
         root = "D2" if (bar % 4) < 2 else "A2"
-        add_note(root, t, dur=6.5, amp=0.34, pan=-0.15)
-        add_note("A2" if root == "D2" else "D2", t + beat * 0.5, dur=5.0, amp=0.20, pan=0.15)
+        add_note(root, t, amp=0.34, pan=-0.15)
+        add_note("A2" if root == "D2" else "D2", t + beat * 0.5, amp=0.20, pan=0.15)
         pat = (bar * 3) % len(scale_seq)
         for k, off in enumerate([0.0, 0.75, 1.5, 2.25, 3.0, 3.5]):
             if rng.random() < 0.18:
                 continue
             nm = scale_seq[(pat + k) % len(scale_seq)]
             pan = float(rng.uniform(-0.35, 0.35))
-            add_note(nm, t + off * beat + rng.uniform(-0.02, 0.02), dur=4.5, amp=float(rng.uniform(0.16, 0.24)), pan=pan)
+            add_note(nm, t + off * beat + rng.uniform(-0.02, 0.02), amp=float(rng.uniform(0.16, 0.24)), pan=pan)
             if rng.random() < 0.12 and off in (0.0, 2.25):
                 sp = {"D4": "D5", "E4": "E5", "Fs4": "D5", "A4": "A5", "B4": "E5", "D5": "D5"}.get(nm)
                 if sp:
-                    add_note(sp, t + off * beat + 0.16, dur=3.5, amp=0.08, pan=-pan)
+                    add_note(sp, t + off * beat + 0.16, amp=0.08, pan=-pan)
         t += beat * 4
         bar += 1
 
-    ir_len = int(3.2 * SR)
-    tt = np.arange(ir_len) / SR
-    ir_l = np.convolve(rng.normal(0, 1, ir_len) * np.exp(-tt / 0.85), np.ones(18) / 18, mode="same")
-    ir_r = np.convolve(rng.normal(0, 1, ir_len) * np.exp(-tt / 0.85), np.ones(20) / 20, mode="same")
-    for d_ms, g in [(29, 0.5), (53, 0.4), (89, 0.3)]:
-        ir_l[int(d_ms * SR / 1000)] += g
-        ir_r[int(d_ms * SR / 1000 + 3)] += g
+    # 多抽头立体声混响：早期反射 + 指数衰减尾音（向量移位相加，零大 FFT）
+    dry_L = bgm_L[:n_total].copy()
+    dry_R = bgm_R[:n_total].copy()
+    wet_L = np.zeros(n_total, dtype=np.float32)
+    wet_R = np.zeros(n_total, dtype=np.float32)
+    for tap_ms in range(41, 2600, 53):
+        dt = tap_ms / 1000.0
+        gain = 0.42 * math.exp(-dt / 0.85)
+        off = int(tap_ms * SR / 1000)
+        jitter = int(rng.integers(0, 180))
+        src = dry_R if (tap_ms // 53) % 2 == 0 else dry_L
+        dst = wet_L if jitter % 2 == 0 else wet_R
+        other = wet_R if dst is wet_L else wet_L
+        dst[off:] += src[:n_total - off] * gain
+        other[max(0, off - 900):n_total] += src[:n_total - max(0, off - 900)] * (gain * 0.45)
 
-    def fftconv(x, h):
-        nf = 1 << (len(x) + len(h) - 2).bit_length()
-        return np.fft.irfft(np.fft.rfft(x, nf) * np.fft.rfft(h, nf), nf)[:len(x)]
-
-    # 湿声按干声峰值比例归一，保持混响比例稳定
-    wet_l_raw = fftconv(bgm_L, ir_l)
-    wet_r_raw = fftconv(bgm_R, ir_r)
-    ratio = np.max(np.abs(bgm_L)) / (np.max(np.abs(wet_l_raw)) or 1.0) * 0.75
-    wet_l = wet_l_raw * ratio
-    wet_r = wet_r_raw * ratio
-
-    bgm_L = bgm_L[:n_total] + wet_l[:n_total]
-    bgm_R = bgm_R[:n_total] + wet_r[:n_total]
-    # 柔化拨弦高音：1.2kHz 以上平滑滚降，2.4kHz 以上截除，避免尖音穿透人声
-    freqs = np.fft.rfftfreq(len(bgm_L), 1.0 / SR)
-    lp = np.clip((2400.0 - freqs) / 1200.0, 0.0, 1.0)
-    lp = lp * lp * (3 - 2 * lp)  # smoothstep
-    bgm_L = np.fft.irfft(np.fft.rfft(bgm_L) * lp, len(bgm_L))
-    bgm_R = np.fft.irfft(np.fft.rfft(bgm_R) * lp, len(bgm_R))
-    return bgm_L, bgm_R
+    bgm_L_out = dry_L + wet_L * 0.85
+    bgm_R_out = dry_R + wet_R * 0.85
+    return bgm_L_out, bgm_R_out
 
 def ass_time(t):
     t = max(0.0, t)
@@ -224,7 +223,7 @@ def main():
         tail = 2.8 if i == len(items) else 1.0
         D = round((LEAD + dur + tail) * 30) / 30.0
         slides.append({"idx": i, "img": it.get("img"), "chapter": it.get("chapter", ""), "text": it["text"],
-                       "heading": it.get("heading", ""), "bullets": it.get("bullets", []),
+                       "heading": it.get("heading", ""), "bullets": it.get("bullets", []), "caption": it.get("caption", ""),
                        "b": j["boundaries"], "samples": samples, "D": D})
 
     start = 0.0
@@ -343,7 +342,13 @@ def main():
 
         d.rectangle((0, 1568, 1080, 1920), fill=(30, 29, 26))
         d.rectangle((0, 1568, 1080, 1571), fill=GOLD)
-        d.text((64, 1596), args.footer_left, font=F(FONT_YAHEI, 22), fill=(176, 166, 146))
+        if s["caption"]:
+            fcap_size = 28
+            while fcap_size > 20 and d.textlength(s["caption"], font=F(FONT_KAI, fcap_size)) > 690:
+                fcap_size -= 1
+            d.text((64, 1594), s["caption"], font=F(FONT_KAI, fcap_size), fill=(232, 210, 162))
+        else:
+            d.text((64, 1596), args.footer_left, font=F(FONT_YAHEI, 22), fill=(176, 166, 146))
         if s["chapter"]:
             d.text((1016, 1596), s["chapter"], font=F(FONT_KAI, 25), fill=GOLD, anchor="ra")
         d.polygon([(540, 1634), (548, 1642), (540, 1650), (532, 1642)], fill=(120, 106, 80))
